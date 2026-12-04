@@ -32,7 +32,7 @@ class GenerateHtmlEscapingTest(unittest.TestCase):
         source_dir_patch = mock.patch.object(line_parser, 'SOURCE_DIR', self.tmp_dir)
         source_dir_patch.start()
         self.addCleanup(source_dir_patch.stop)
-        # parse_line_log 會改寫全域 SPECIAL_NAMES，每條測試結束後還原。
+        # 保險：即使日後有程式改寫全域 SPECIAL_NAMES，也不會影響其他測試。
         names_patch = mock.patch.object(
             line_parser, 'SPECIAL_NAMES', list(line_parser.SPECIAL_NAMES))
         names_patch.start()

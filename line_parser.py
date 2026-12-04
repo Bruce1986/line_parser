@@ -33,7 +33,7 @@ import os
 import sys
 import re
 import html
-from datetime import datetime
+from collections import Counter
 
 # ================= 設定區 =================
 # 指定您的 txt 檔案所在的資料夾路徑
@@ -70,7 +70,7 @@ HTML_TEMPLATE_START = """
         .color-1 { background-color: #2196F3; }
         .color-2 { background-color: #9C27B0; }
         .color-3 { background-color: #4CAF50; }
-        .color-4 { background-color: #FFC107; text-color: #333;}
+        .color-4 { background-color: #FFC107; color: #333;}
     </style>
 </head>
 <body>
@@ -88,6 +88,9 @@ HTML_TEMPLATE_END = """
 </html>
 """
 
+# 已知的群組成員顯示名稱（含空格、括號的名字無法靠空白切分，需靠名單比對）。
+# 刻意內建在單檔腳本裡：工具只供本機一次性轉檔，不另外維護設定檔；
+# 名單不足的部分由 auto_detect_names 依對話內容補上。
 SPECIAL_NAMES = [
     'Kevin 侯Belong to GOD',
     'Bruce 布魯斯張 🥉',
@@ -148,6 +151,14 @@ SPECIAL_NAMES = [
     "grok-4-fast from 'AI小幫手'",
 ]
 
+# 系統訊息裡帶出的名字（例：XXX已加入群組、XXX邀請YYY加入群組）
+SYSTEM_NAME_PATTERNS = [
+    re.compile(r'^(.*)已加入群組。$'),
+    re.compile(r'^(.*)已退出群組。$'),
+    re.compile(r'^(.*)邀請(.*)加入群組。$'),
+    re.compile(r'^(.*)已將(.*)退出群組。$'),
+]
+
 def get_avatar_color(name):
     """根據名字生成固定的顏色 class"""
     hash_val = sum(ord(c) for c in name)
@@ -163,7 +174,6 @@ def auto_detect_names(lines):
     4. 如果長的前綴詞出現頻率很高，且經常後面接不同的內容，則視為名字
     """
     print("正在自動分析對話中的名字...")
-    from collections import Counter
     
     time_pattern = re.compile(r'^(\d{1,2}:\d{2}|上午 \d{1,2}:\d{2}|下午 \d{1,2}:\d{2})')
     
@@ -194,32 +204,16 @@ def auto_detect_names(lines):
             # 模式 3: XXX邀請YYY加入群組
             # 模式 4: XXX已將YYY退出群組
             
-            sys_match_1 = re.match(r'^(.*)已加入群組。$', content)
-            if sys_match_1:
-                name = sys_match_1.group(1).strip()
-                if name: candidate_counts[name] += 200 # 最高權重，系統保證
-                continue
-
-            sys_match_2 = re.match(r'^(.*)已退出群組。$', content)
-            if sys_match_2:
-                name = sys_match_2.group(1).strip()
-                if name: candidate_counts[name] += 200
-                continue
-                
-            sys_match_3 = re.match(r'^(.*)邀請(.*)加入群組。$', content)
-            if sys_match_3:
-                inviter = sys_match_3.group(1).strip()
-                invitee = sys_match_3.group(2).strip()
-                if inviter: candidate_counts[inviter] += 200
-                if invitee: candidate_counts[invitee] += 200
-                continue
-
-            sys_match_4 = re.match(r'^(.*)已將(.*)退出群組。$', content)
-            if sys_match_4:
-                admin = sys_match_4.group(1).strip()
-                victim = sys_match_4.group(2).strip()
-                if admin: candidate_counts[admin] += 200
-                if victim: candidate_counts[victim] += 200
+            sys_matched = False
+            for sys_pattern in SYSTEM_NAME_PATTERNS:
+                sys_match = sys_pattern.match(content)
+                if sys_match:
+                    for name in sys_match.groups():
+                        name = name.strip()
+                        if name: candidate_counts[name] += 200 # 最高權重，系統保證
+                    sys_matched = True
+                    break
+            if sys_matched:
                 continue
             # ---------------------------------
                 
@@ -273,7 +267,7 @@ def auto_detect_names(lines):
                     best_extension = cand
         
         # 如果延伸版本的出現頻率佔原本的 70% 以上，且延伸版本本身也夠多 (>2)
-        if best_extension and max_ext_count > 0 and (max_ext_count / count) > 0.7 and max_ext_count > 2:
+        if best_extension and (max_ext_count / count) > 0.7 and max_ext_count > 2:
             return best_extension
         return None
 
@@ -310,18 +304,15 @@ def auto_detect_names(lines):
 
 def parse_line_log(file_path):
     """解析單個 txt 檔案"""
+    # 需要走訪兩次（先偵測名字、再逐行解析），所以整檔讀入；LINE 匯出的對話紀錄檔通常只有數 MB。
     with open(file_path, 'r', encoding='utf-8') as f:
         lines = f.readlines()
 
     # --- 自動分析階段 ---
-    # 動態擴充 SPECIAL_NAMES
-    global SPECIAL_NAMES
+    # 每個檔案各自合併名單，不改寫全域 SPECIAL_NAMES，避免前一個檔案偵測到的名字影響下一個檔案
     new_names = auto_detect_names(lines)
-    if new_names:
-        # 將新舊名單合併
-        combined_names = set(SPECIAL_NAMES + new_names)
-        # 轉回 List 並依長度排序 (長的優先匹配)
-        SPECIAL_NAMES = sorted(list(combined_names), key=len, reverse=True)
+    # 依長度排序 (長的優先匹配)
+    special_names = sorted(set(SPECIAL_NAMES + new_names), key=len, reverse=True)
     # -------------------
 
 
@@ -331,7 +322,7 @@ def parse_line_log(file_path):
     # 正則表達式：匹配時間 (e.g., 22:05, 上午 10:00)
     time_pattern = re.compile(r'^(\d{1,2}:\d{2}|上午 \d{1,2}:\d{2}|下午 \d{1,2}:\d{2})')
     # 支援 YYYY/MM/DD 或 YYYY.MM.DD (Line 電腦版與手機版匯出格式可能不同)
-    date_pattern = re.compile(r'^\d{4}[/.][\d]{2}[/.][\d]{2}')
+    date_pattern = re.compile(r'^\d{4}[/.]\d{2}[/.]\d{2}')
 
     # 暫存變數
     temp_msg = None 
@@ -365,7 +356,7 @@ def parse_line_log(file_path):
             
             # 優先檢查特殊名單
             is_special_name = False
-            for special_name in SPECIAL_NAMES:
+            for special_name in special_names:
                 if rest_line.startswith(special_name):
                     name = special_name
                     content = rest_line[len(special_name):].strip()
@@ -374,13 +365,13 @@ def parse_line_log(file_path):
             
             # Checks for system event patterns (Join/Leave group)
             # 放在特殊名單之後，但在一般分割之前
-            # 如果整行符合特定結尾，視為系統訊息
-            system_suffixes = ['已退出群組。', '已加入群組。', '邀請.*加入群組。', '已將.*退出群組。']
+            # 如果整行符合特定格式，視為系統訊息。
+            # 含 Tab（電腦版匯出時名字與內容的分隔）的行是一般訊息，
+            # 不因內容剛好以「已退出群組。」等字結尾而被誤判成系統訊息。
+            # 不能用「已比對到成員名字」排除：auto_detect_names 會把系統訊息裡的名字加進名單。
             is_system_msg = False
-            for suffix in system_suffixes:
-                 if re.search(suffix + '$', rest_line):
-                     is_system_msg = True
-                     break
+            if '\t' not in rest_line:
+                is_system_msg = any(p.match(rest_line) for p in SYSTEM_NAME_PATTERNS)
             
             if is_system_msg:
                 # 系統訊息：沒有名字，內容為整行
@@ -410,7 +401,7 @@ def parse_line_log(file_path):
                 'date': current_date,
                 'time': time_str,
                 'name': name,
-                'content': content if 'content' in locals() else "", # Ensure content exists
+                'content': content,
                 'lines_count': 1,
                 'type': 'system' if is_system_msg else 'user'
             }
