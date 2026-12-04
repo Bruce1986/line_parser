@@ -159,6 +159,10 @@ SYSTEM_NAME_PATTERNS = [
     re.compile(r'^(.*)已將(.*)退出群組。$'),
 ]
 
+def starts_with_name_then_space(text, names):
+    """text 是否以 names 中某個名字開頭、且名字後面緊接空白（代表後面是訊息內容）"""
+    return any(text.startswith(n) and text[len(n):len(n) + 1].isspace() for n in names)
+
 def get_avatar_color(name):
     """根據名字生成固定的顏色 class"""
     hash_val = sum(ord(c) for c in name)
@@ -205,7 +209,10 @@ def auto_detect_names(lines):
             # 模式 4: XXX已將YYY退出群組
             
             sys_matched = False
-            for sys_pattern in SYSTEM_NAME_PATTERNS:
+            # 含雙空格、或以已知名字加空白開頭的行，是「名字 內容」的一般訊息；
+            # 即使內容結尾像系統訊息，也不從中取名字
+            looks_like_user_msg = '  ' in content or starts_with_name_then_space(content, SPECIAL_NAMES)
+            for sys_pattern in ([] if looks_like_user_msg else SYSTEM_NAME_PATTERNS):
                 sys_match = sys_pattern.match(content)
                 if sys_match:
                     for name in sys_match.groups():
@@ -368,9 +375,13 @@ def parse_line_log(file_path):
             # 如果整行符合特定格式，視為系統訊息。
             # 含 Tab（電腦版匯出時名字與內容的分隔）的行是一般訊息，
             # 不因內容剛好以「已退出群組。」等字結尾而被誤判成系統訊息。
-            # 不能用「已比對到成員名字」排除：auto_detect_names 會把系統訊息裡的名字加進名單。
+            # 雙空格同理（手機版以雙空格分隔名字與內容）。
+            # 比對到的成員名字後面若接空白，代表後面是訊息內容，也是一般訊息。
+            # 不能只因「比對到成員名字」就排除：auto_detect_names 會把系統訊息裡的名字加進名單，
+            # 而系統訊息的名字後面直接接「已加入群組。」等字、沒有空白。
+            followed_by_space = is_special_name and rest_line[len(name):len(name) + 1].isspace()
             is_system_msg = False
-            if '\t' not in rest_line:
+            if '\t' not in rest_line and '  ' not in rest_line and not followed_by_space:
                 is_system_msg = any(p.match(rest_line) for p in SYSTEM_NAME_PATTERNS)
             
             if is_system_msg:

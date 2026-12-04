@@ -32,11 +32,6 @@ class GenerateHtmlEscapingTest(unittest.TestCase):
         source_dir_patch = mock.patch.object(line_parser, 'SOURCE_DIR', self.tmp_dir)
         source_dir_patch.start()
         self.addCleanup(source_dir_patch.stop)
-        # 保險：即使日後有程式改寫全域 SPECIAL_NAMES，也不會影響其他測試。
-        names_patch = mock.patch.object(
-            line_parser, 'SPECIAL_NAMES', list(line_parser.SPECIAL_NAMES))
-        names_patch.start()
-        self.addCleanup(names_patch.stop)
 
     def render(self, chat_text, filename='chat.txt'):
         """把 chat_text 寫成暫存檔、跑 generate_html，回傳輸出的 HTML 字串。"""

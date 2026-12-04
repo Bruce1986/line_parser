@@ -30,7 +30,11 @@ class ParseLineLogTest(unittest.TestCase):
 
     def test_detected_names_do_not_leak_into_global_list(self):
         before = list(line_parser.SPECIAL_NAMES)
-        self.parse('2026/01/22\n10:00\tZed Quux\thello\n10:01\tZed Quux\thi\n')
+        text = '2026/01/22\n10:00\tZed Quux\thello\n10:01\tZed Quux\thi\n'
+        with contextlib.redirect_stdout(io.StringIO()):
+            detected = line_parser.auto_detect_names(text.splitlines(keepends=True))
+        self.assertIn('Zed Quux', detected)  # 確認真的有偵測到新名字，下面的比較才有意義
+        self.parse(text)
         self.assertEqual(line_parser.SPECIAL_NAMES, before)
 
     def test_names_from_one_file_do_not_affect_the_next(self):
@@ -47,10 +51,27 @@ class ParseLineLogTest(unittest.TestCase):
         self.assertEqual(msgs[0]['name'], 'Alice')
         self.assertEqual(msgs[0]['content'], '他剛剛說：Bob已退出群組。')
 
+    def test_double_space_message_ending_like_system_text_is_user_message(self):
+        msgs = self.parse('2026/01/22\n10:00 Alice  我昨天看到Bob已加入群組。\n')
+        self.assertEqual(msgs[0]['type'], 'user')
+        self.assertEqual(msgs[0]['name'], 'Alice')
+        self.assertEqual(msgs[0]['content'], '我昨天看到Bob已加入群組。')
+
+    def test_known_name_then_space_ending_like_system_text_is_user_message(self):
+        msgs = self.parse('2026/01/22\n10:02 Kevin Tsai 他說Bob已退出群組。\n')
+        self.assertEqual(msgs[0]['type'], 'user')
+        self.assertEqual(msgs[0]['name'], 'Kevin Tsai')
+        self.assertEqual(msgs[0]['content'], '他說Bob已退出群組。')
+
     def test_system_message_without_tab_is_still_detected(self):
         msgs = self.parse('2026/01/22\n10:00\tAnn邀請Bob加入群組。\n')
         self.assertEqual(msgs[0]['type'], 'system')
         self.assertEqual(msgs[0]['name'], '')
+
+    def test_system_message_for_learned_name_is_detected(self):
+        # 名字會被 auto_detect_names 從系統訊息學進名單，但名字後面直接接「已退出群組。」，仍是系統訊息。
+        msgs = self.parse('2026/01/22\n10:00 Ann Lee已退出群組。\n10:01 Ann Lee已加入群組。\n')
+        self.assertEqual([m['type'] for m in msgs], ['system', 'system'])
 
 
 if __name__ == '__main__':
