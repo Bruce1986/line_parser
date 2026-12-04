@@ -57,13 +57,16 @@ class ParseLineLogTest(unittest.TestCase):
         self.assertEqual(msgs[0]['name'], 'Alice')
         self.assertEqual(msgs[0]['content'], '我昨天看到Bob已加入群組。')
 
-    def test_known_name_then_space_ending_like_system_text_is_user_message(self):
-        msgs = self.parse('2026/01/22\n10:02 Kevin Tsai 他說Bob已退出群組。\n')
-        self.assertEqual(msgs[0]['type'], 'user')
-        self.assertEqual(msgs[0]['name'], 'Kevin Tsai')
-        self.assertEqual(msgs[0]['content'], '他說Bob已退出群組。')
+    def test_new_member_whose_name_extends_a_known_name_is_system_message(self):
+        # 「林立皋 Eric」在名單內；名字更長的新成員加入，仍是系統訊息，且學到完整名字。
+        text = '2026/01/22\n10:10 林立皋 Eric Chen已加入群組。\n'
+        msgs = self.parse(text)
+        self.assertEqual(msgs[0]['type'], 'system')
+        with contextlib.redirect_stdout(io.StringIO()):
+            detected = line_parser.auto_detect_names(text.splitlines(keepends=True))
+        self.assertIn('林立皋 Eric Chen', detected)
 
-    def test_system_message_without_tab_is_still_detected(self):
+    def test_system_message_without_tab_after_name_is_still_detected(self):
         msgs = self.parse('2026/01/22\n10:00\tAnn邀請Bob加入群組。\n')
         self.assertEqual(msgs[0]['type'], 'system')
         self.assertEqual(msgs[0]['name'], '')

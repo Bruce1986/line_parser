@@ -89,7 +89,7 @@ HTML_TEMPLATE_END = """
 """
 
 # 已知的群組成員顯示名稱（含空格、括號的名字無法靠空白切分，需靠名單比對）。
-# 刻意內建在單檔腳本裡：工具只供本機一次性轉檔，不另外維護設定檔；
+# 名單直接寫在單檔腳本裡，沒有另外的設定檔；
 # 名單不足的部分由 auto_detect_names 依對話內容補上。
 SPECIAL_NAMES = [
     'Kevin 侯Belong to GOD',
@@ -151,17 +151,14 @@ SPECIAL_NAMES = [
     "grok-4-fast from 'AI小幫手'",
 ]
 
-# 系統訊息裡帶出的名字（例：XXX已加入群組、XXX邀請YYY加入群組）
+# 系統訊息的樣式（例：XXX已加入群組、XXX邀請YYY加入群組）：
+# auto_detect_names 用來取出名字，parse_line_log 用來判斷整行是否為系統訊息
 SYSTEM_NAME_PATTERNS = [
     re.compile(r'^(.*)已加入群組。$'),
     re.compile(r'^(.*)已退出群組。$'),
     re.compile(r'^(.*)邀請(.*)加入群組。$'),
     re.compile(r'^(.*)已將(.*)退出群組。$'),
 ]
-
-def starts_with_name_then_space(text, names):
-    """text 是否以 names 中某個名字開頭、且名字後面緊接空白（代表後面是訊息內容）"""
-    return any(text.startswith(n) and text[len(n):len(n) + 1].isspace() for n in names)
 
 def get_avatar_color(name):
     """根據名字生成固定的顏色 class"""
@@ -209,10 +206,9 @@ def auto_detect_names(lines):
             # 模式 4: XXX已將YYY退出群組
             
             sys_matched = False
-            # 含雙空格、或以已知名字加空白開頭的行，是「名字 內容」的一般訊息；
-            # 即使內容結尾像系統訊息，也不從中取名字
-            looks_like_user_msg = '  ' in content or starts_with_name_then_space(content, SPECIAL_NAMES)
-            for sys_pattern in ([] if looks_like_user_msg else SYSTEM_NAME_PATTERNS):
+            # 含雙空格的行是「名字  內容」的一般訊息；即使內容結尾像系統訊息，
+            # 也不套用系統訊息樣式（高權重）取名字，改走下面的一般切分
+            for sys_pattern in ([] if '  ' in content else SYSTEM_NAME_PATTERNS):
                 sys_match = sys_pattern.match(content)
                 if sys_match:
                     for name in sys_match.groups():
@@ -311,7 +307,7 @@ def auto_detect_names(lines):
 
 def parse_line_log(file_path):
     """解析單個 txt 檔案"""
-    # 需要走訪兩次（先偵測名字、再逐行解析），所以整檔讀入；LINE 匯出的對話紀錄檔通常只有數 MB。
+    # 需要走訪兩次（先偵測名字、再逐行解析），所以整檔讀入。
     with open(file_path, 'r', encoding='utf-8') as f:
         lines = f.readlines()
 
@@ -375,13 +371,12 @@ def parse_line_log(file_path):
             # 如果整行符合特定格式，視為系統訊息。
             # 含 Tab（電腦版匯出時名字與內容的分隔）的行是一般訊息，
             # 不因內容剛好以「已退出群組。」等字結尾而被誤判成系統訊息。
-            # 雙空格同理（手機版以雙空格分隔名字與內容）。
-            # 比對到的成員名字後面若接空白，代表後面是訊息內容，也是一般訊息。
-            # 不能只因「比對到成員名字」就排除：auto_detect_names 會把系統訊息裡的名字加進名單，
-            # 而系統訊息的名字後面直接接「已加入群組。」等字、沒有空白。
-            followed_by_space = is_special_name and rest_line[len(name):len(name) + 1].isspace()
+            # 以雙空格分隔名字與內容的行同理（下方一般切分也以雙空格為分隔）。
+            # 只用單空格分隔的行無法判別：「Kevin Tsai 他說Bob已退出群組。」（一般訊息）與
+            # 「林立皋 Eric Chen已加入群組。」（名字含空白的新成員）長得一樣，
+            # 而名字含空白的成員很常見，所以這種行維持以系統訊息樣式判斷。
             is_system_msg = False
-            if '\t' not in rest_line and '  ' not in rest_line and not followed_by_space:
+            if '\t' not in rest_line and '  ' not in rest_line:
                 is_system_msg = any(p.match(rest_line) for p in SYSTEM_NAME_PATTERNS)
             
             if is_system_msg:
