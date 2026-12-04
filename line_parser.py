@@ -466,7 +466,7 @@ def generate_html(target_file=None):
             with open(output_path, 'w', encoding='utf-8') as f:
                 # 寫入檔頭 (直接寫入檔案，取代記憶體堆疊)
                 f.write(HTML_TEMPLATE_START.replace("{max_lines}", str(MAX_LINES)).replace("{max_msgs}", str(MAX_DISPLAY_MSGS)))
-                f.write(f'<div class="file-header">檔案：{filename}</div>')
+                f.write(f'<div class="file-header">檔案：{html.escape(filename)}</div>')
                 
                 last_date = ""
                 valid_msg_count = 0
@@ -526,7 +526,7 @@ def generate_html(target_file=None):
 
                     # 日期分隔線
                     if msg['date'] != last_date:
-                        f.write(f'<div class="date-divider"><span>{msg["date"]}</span></div>')
+                        f.write(f'<div class="date-divider"><span>{html.escape(msg["date"])}</span></div>')
                         last_date = msg['date']
                     
                     display_content = html.escape(content)
@@ -542,7 +542,7 @@ def generate_html(target_file=None):
                          f.write(f"""
                 <div class="message" style="justify-content: center;">
                     <div style="background-color: #f0f0f0; color: #888; padding: 5px 15px; border-radius: 15px; font-size: 0.85em;">
-                        {display_content} <span style="font-size: 0.8em; margin-left: 5px;">{msg['time']}</span>
+                        {display_content} <span style="font-size: 0.8em; margin-left: 5px;">{html.escape(msg['time'])}</span>
                     </div>
                 </div>
                 """)
@@ -554,11 +554,11 @@ def generate_html(target_file=None):
                         
                         f.write(f"""
                 <div class="message">
-                    <div class="avatar {avatar_color}">{avatar_text}</div>
+                    <div class="avatar {avatar_color}">{html.escape(avatar_text)}</div>
                     <div class="content-wrapper">
                         <div class="sender-name">{html.escape(name)}</div>
                         <div class="{bubble_class}">{display_content}</div>
-                        <div class="time">{msg['time']}</div>
+                        <div class="time">{html.escape(msg['time'])}</div>
                     </div>
                 </div>
                 """)
