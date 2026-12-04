@@ -9,6 +9,7 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -27,6 +28,14 @@ class ParseLineLogTest(unittest.TestCase):
             f.write(chat_text)
         with contextlib.redirect_stdout(io.StringIO()):
             return line_parser.parse_line_log(src)
+
+    def test_longer_name_wins_when_one_name_is_prefix_of_another(self):
+        # 名單同時有「Bruce」與「Bruce Lin」時，要比對到較長的名字，
+        # 否則「Lin」會被算進訊息內容。
+        with mock.patch.object(line_parser, 'SPECIAL_NAMES', ['Bruce', 'Bruce Lin']):
+            msgs = self.parse('2026/01/22\n10:00 Bruce Lin 早安\n')
+        self.assertEqual(msgs[0]['name'], 'Bruce Lin')
+        self.assertEqual(msgs[0]['content'], '早安')
 
     def test_detected_names_do_not_leak_into_global_list(self):
         before = list(line_parser.SPECIAL_NAMES)
