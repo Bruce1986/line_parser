@@ -58,8 +58,8 @@ class ParseLineLogTest(unittest.TestCase):
         self.assertEqual(msgs[0]['name'], 'Ann')
         self.assertEqual(msgs[0]['content'], 'Lee 早安')
 
-    # 下面兩個測試裡，名字會先被 auto_detect_names 學進名單，走的是名單比對；
-    # 不經名單、直接靠 Tab／雙空格切分的路徑由 test_split_without_learned_names 涵蓋。
+    # 下面兩個測試只看最終結果：名字可能經名單比對、也可能經 Tab／雙空格切分取得。
+    # 不經名單、只靠切分的路徑由 test_split_without_learned_names 單獨涵蓋。
     def test_tab_separated_message_ending_like_system_text_is_user_message(self):
         msgs = self.parse('2026/01/22\n10:00\tAlice\t他剛剛說：Bob已退出群組。\n')
         self.assertEqual(msgs[0]['type'], 'user')
@@ -71,6 +71,22 @@ class ParseLineLogTest(unittest.TestCase):
         self.assertEqual(msgs[0]['type'], 'user')
         self.assertEqual(msgs[0]['name'], 'Alice')
         self.assertEqual(msgs[0]['content'], '我昨天看到Bob已加入群組。')
+
+    def test_continuation_lines_join_previous_message(self):
+        msgs = self.parse('2026/01/22\n10:00\tAlice\t第一行\n第二行\n')
+        self.assertEqual(len(msgs), 1)
+        self.assertEqual(msgs[0]['content'], '第一行\n第二行')
+        self.assertEqual(msgs[0]['lines_count'], 2)
+
+    def test_member_removed_by_another_is_system_message(self):
+        text = '2026/01/22\n10:00 Ann已將Bob退出群組。\n'
+        msgs = self.parse(text)
+        self.assertEqual(msgs[0]['type'], 'system')
+        self.assertEqual(msgs[0]['name'], '')
+        with contextlib.redirect_stdout(io.StringIO()):
+            detected = line_parser.auto_detect_names(text.splitlines(keepends=True))
+        self.assertIn('Ann', detected)
+        self.assertIn('Bob', detected)
 
     def test_split_without_learned_names(self):
         # 名單裡沒有這個名字時，改靠 Tab／雙空格切出名字與內容。
