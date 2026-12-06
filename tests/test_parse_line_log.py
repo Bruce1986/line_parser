@@ -48,12 +48,18 @@ class ParseLineLogTest(unittest.TestCase):
 
     def test_names_from_one_file_do_not_affect_the_next(self):
         # 第一個檔案從系統訊息學到「Ann Lee」這個名字。
-        self.parse('2026/01/22\n10:00\tAnn Lee已加入群組。\n', filename='a.txt')
+        first = '2026/01/22\n10:00\tAnn Lee已加入群組。\n'
+        with contextlib.redirect_stdout(io.StringIO()):
+            detected = line_parser.auto_detect_names(first.splitlines(keepends=True))
+        self.assertIn('Ann Lee', detected)  # 確認第一個檔案真的學到名字，下面的比較才有意義
+        self.parse(first, filename='a.txt')
         # 第二個檔案沒有這個成員；「Ann Lee 早安」應照一般規則以第一個空白切分。
         msgs = self.parse('2026/01/22\n10:00 Ann Lee 早安\n', filename='b.txt')
         self.assertEqual(msgs[0]['name'], 'Ann')
         self.assertEqual(msgs[0]['content'], 'Lee 早安')
 
+    # 下面兩個測試裡，名字會先被 auto_detect_names 學進名單，走的是名單比對；
+    # 不經名單、直接靠 Tab／雙空格切分的路徑由 test_split_without_learned_names 涵蓋。
     def test_tab_separated_message_ending_like_system_text_is_user_message(self):
         msgs = self.parse('2026/01/22\n10:00\tAlice\t他剛剛說：Bob已退出群組。\n')
         self.assertEqual(msgs[0]['type'], 'user')
@@ -66,6 +72,21 @@ class ParseLineLogTest(unittest.TestCase):
         self.assertEqual(msgs[0]['name'], 'Alice')
         self.assertEqual(msgs[0]['content'], '我昨天看到Bob已加入群組。')
 
+    def test_split_without_learned_names(self):
+        # 名單裡沒有這個名字時，改靠 Tab／雙空格切出名字與內容。
+        cases = [
+            ('2026/01/22\n10:00\tZed Q\t他剛剛說：Bob已退出群組。\n', 'Zed Q', '他剛剛說：Bob已退出群組。'),
+            ('2026/01/22\n10:00 Zed Q  我昨天看到Bob已加入群組。\n', 'Zed Q', '我昨天看到Bob已加入群組。'),
+        ]
+        for text, name, content in cases:
+            with self.subTest(text=text), \
+                    mock.patch.object(line_parser, 'auto_detect_names', return_value=[]):
+                msgs = self.parse(text)
+                self.assertEqual(len(msgs), 1)
+                self.assertEqual(msgs[0]['type'], 'user')
+                self.assertEqual(msgs[0]['name'], name)
+                self.assertEqual(msgs[0]['content'], content)
+
     def test_new_member_whose_name_extends_a_known_name_is_system_message(self):
         # 「林立皋 Eric」在名單內；名字更長的新成員加入，仍是系統訊息，且學到完整名字。
         text = '2026/01/22\n10:10 林立皋 Eric Chen已加入群組。\n'
@@ -75,15 +96,29 @@ class ParseLineLogTest(unittest.TestCase):
             detected = line_parser.auto_detect_names(text.splitlines(keepends=True))
         self.assertIn('林立皋 Eric Chen', detected)
 
-    def test_system_message_without_tab_after_name_is_still_detected(self):
+    def test_system_message_after_leading_tab_is_detected(self):
+        # 時間後面的 Tab 會在解析前被去掉，名字與內容之間沒有 Tab，照系統訊息樣式判斷。
         msgs = self.parse('2026/01/22\n10:00\tAnn邀請Bob加入群組。\n')
         self.assertEqual(msgs[0]['type'], 'system')
         self.assertEqual(msgs[0]['name'], '')
 
-    def test_system_message_for_learned_name_is_detected(self):
-        # 名字會被 auto_detect_names 從系統訊息學進名單，但名字後面直接接「已退出群組。」，仍是系統訊息。
-        msgs = self.parse('2026/01/22\n10:00 Ann Lee已退出群組。\n10:01 Ann Lee已加入群組。\n')
+    def test_tab_between_name_and_system_like_text_is_user_message(self):
+        # 對照組：名字與內容之間有 Tab，就是一般訊息，即使內容長得像系統訊息。
+        msgs = self.parse('2026/01/22\n10:00\tAnn\t已加入群組。\n')
+        self.assertEqual(len(msgs), 1)
+        self.assertEqual(msgs[0]['type'], 'user')
+        self.assertEqual(msgs[0]['name'], 'Ann')
+
+    def test_system_message_stays_system_after_name_is_learned(self):
+        # 「Ann Lee」會被 auto_detect_names 從系統訊息學進名單；學進名單後，
+        # 名字後面直接接「已退出群組。」仍要判成系統訊息，不能被當成 Ann Lee 說的話。
+        text = '2026/01/22\n10:00 Ann Lee已退出群組。\n10:01 Ann Lee已加入群組。\n'
+        with contextlib.redirect_stdout(io.StringIO()):
+            detected = line_parser.auto_detect_names(text.splitlines(keepends=True))
+        self.assertIn('Ann Lee', detected)  # 確認名字真的被學進名單，這個測試才有意義
+        msgs = self.parse(text)
         self.assertEqual([m['type'] for m in msgs], ['system', 'system'])
+        self.assertEqual([m['name'] for m in msgs], ['', ''])
 
 
 if __name__ == '__main__':

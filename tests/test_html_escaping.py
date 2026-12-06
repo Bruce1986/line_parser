@@ -38,10 +38,12 @@ class GenerateHtmlEscapingTest(unittest.TestCase):
         src = os.path.join(self.tmp_dir, filename)
         with open(src, 'w', encoding='utf-8') as f:
             f.write(chat_text)
-        with contextlib.redirect_stdout(io.StringIO()):
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
             line_parser.generate_html(src)
         out = os.path.splitext(src)[0] + '.html'
-        self.assertTrue(os.path.exists(out), '沒有產生 HTML 輸出檔')
+        # generate_html 會攔下例外只印訊息，失敗時把它印出的內容帶進斷言訊息。
+        self.assertTrue(os.path.exists(out), f'沒有產生 HTML 輸出檔；generate_html 輸出：{buf.getvalue()}')
         with open(out, encoding='utf-8') as f:
             return f.read()
 
