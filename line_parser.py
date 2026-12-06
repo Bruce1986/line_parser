@@ -359,8 +359,12 @@ def parse_line_log(file_path):
             
             # 優先檢查特殊名單
             is_special_name = False
+            # 名字後面必須是空白或行尾，避免名單裡的「Bob」截斷「Bobby 早安」。
+            # 系統訊息（名字直接接「已加入群組。」）由下方的樣式判斷處理，不靠這裡。
             for special_name in special_names:
-                if rest_line.startswith(special_name):
+                end = len(special_name)
+                if rest_line.startswith(special_name) and (
+                        end == len(rest_line) or rest_line[end].isspace()):
                     name = special_name
                     content = rest_line[len(special_name):].strip()
                     is_special_name = True

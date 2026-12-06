@@ -73,10 +73,23 @@ class ParseLineLogTest(unittest.TestCase):
         self.assertEqual(msgs[0]['content'], '我昨天看到Bob已加入群組。')
 
     def test_continuation_lines_join_previous_message(self):
-        msgs = self.parse('2026/01/22\n10:00\tAlice\t第一行\n第二行\n')
-        self.assertEqual(len(msgs), 1)
-        self.assertEqual(msgs[0]['content'], '第一行\n第二行')
-        self.assertEqual(msgs[0]['lines_count'], 2)
+        # 檔尾那則、以及後面還有下一則的多行訊息，兩處串接都要涵蓋。
+        cases = [
+            '2026/01/22\n10:00\tAlice\t第一行\n第二行\n',
+            '2026/01/22\n10:00\tAlice\t第一行\n第二行\n10:01\tBob\t下一則\n',
+        ]
+        for text in cases:
+            with self.subTest(text=text):
+                msgs = self.parse(text)
+                self.assertEqual(msgs[0]['content'], '第一行\n第二行')
+                self.assertEqual(msgs[0]['lines_count'], 2)
+
+    def test_learned_name_does_not_cut_a_longer_name(self):
+        # 名單裡有「Bob」時，「Bobby 早安」的發話者仍是 Bobby，不會被截成 Bob＋「by 早安」。
+        with mock.patch.object(line_parser, 'SPECIAL_NAMES', ['Bob']):
+            msgs = self.parse('2026/01/22\n10:00 Bobby 早安\n10:01 Bob 午安\n')
+        self.assertEqual([(m['name'], m['content']) for m in msgs],
+                         [('Bobby', '早安'), ('Bob', '午安')])
 
     def test_member_removed_by_another_is_system_message(self):
         text = '2026/01/22\n10:00 Ann已將Bob退出群組。\n'
@@ -93,6 +106,9 @@ class ParseLineLogTest(unittest.TestCase):
         cases = [
             ('2026/01/22\n10:00\tZed Q\t他剛剛說：Bob已退出群組。\n', 'Zed Q', '他剛剛說：Bob已退出群組。'),
             ('2026/01/22\n10:00 Zed Q  我昨天看到Bob已加入群組。\n', 'Zed Q', '我昨天看到Bob已加入群組。'),
+            # 只切第一個分隔，內容裡的 Tab／雙空格保留原樣。
+            ('2026/01/22\n10:00\tZed Q\ta\tb\n', 'Zed Q', 'a\tb'),
+            ('2026/01/22\n10:00 Zed Q  a  b\n', 'Zed Q', 'a  b'),
         ]
         for text, name, content in cases:
             with self.subTest(text=text), \
