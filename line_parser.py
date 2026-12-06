@@ -361,6 +361,8 @@ def parse_line_log(file_path):
             is_special_name = False
             # 名字後面必須是空白或行尾，避免名單裡的「Bob」截斷「Bobby 早安」。
             # 系統訊息（名字直接接「已加入群組。」）由下方的樣式判斷處理，不靠這裡。
+            # 名字後面直接接標點（如「Bob：早安」）不算比對成功，改走一般切分；
+            # LINE 匯出的名字與內容之間一定有 Tab 或空白，這種行本來就不是正常格式。
             for special_name in special_names:
                 end = len(special_name)
                 if rest_line.startswith(special_name) and (

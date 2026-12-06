@@ -84,12 +84,13 @@ class ParseLineLogTest(unittest.TestCase):
                 self.assertEqual(msgs[0]['content'], '第一行\n第二行')
                 self.assertEqual(msgs[0]['lines_count'], 2)
 
-    def test_learned_name_does_not_cut_a_longer_name(self):
+    def test_listed_name_does_not_cut_a_longer_name(self):
         # 名單裡有「Bob」時，「Bobby 早安」的發話者仍是 Bobby，不會被截成 Bob＋「by 早安」。
         with mock.patch.object(line_parser, 'SPECIAL_NAMES', ['Bob']):
-            msgs = self.parse('2026/01/22\n10:00 Bobby 早安\n10:01 Bob 午安\n')
+            msgs = self.parse('2026/01/22\n10:00 Bobby 早安\n10:01 Bob 午安\n10:02 Bob\n')
+        # 最後一行名字獨占一行（名字後面就是行尾），也要比對成功、不丟例外。
         self.assertEqual([(m['name'], m['content']) for m in msgs],
-                         [('Bobby', '早安'), ('Bob', '午安')])
+                         [('Bobby', '早安'), ('Bob', '午安'), ('Bob', '')])
 
     def test_member_removed_by_another_is_system_message(self):
         text = '2026/01/22\n10:00 Ann已將Bob退出群組。\n'
