@@ -67,10 +67,20 @@ class ParseLineLogTest(unittest.TestCase):
         self.assertEqual(msgs[0]['content'], '他剛剛說：Bob已退出群組。')
 
     def test_double_space_message_ending_like_system_text_is_user_message(self):
-        msgs = self.parse('2026/01/22\n10:00 Alice  我昨天看到Bob已加入群組。\n')
+        text = '2026/01/22\n10:00 Alice  我昨天看到Bob已加入群組。\n'
+        msgs = self.parse(text)
         self.assertEqual(msgs[0]['type'], 'user')
         self.assertEqual(msgs[0]['name'], 'Alice')
         self.assertEqual(msgs[0]['content'], '我昨天看到Bob已加入群組。')
+        # 名字偵測也不能把這行當成系統訊息，學到「Alice  我昨天看到Bob」這種含雙空格的名字。
+        with contextlib.redirect_stdout(io.StringIO()):
+            detected = line_parser.auto_detect_names(text.splitlines(keepends=True))
+        self.assertEqual([n for n in detected if '  ' in n], [])
+
+    def test_utf8_bom_does_not_hide_first_date(self):
+        # 檔案開頭帶 UTF-8 BOM 時，第一行的日期仍要辨識得到。
+        msgs = self.parse('﻿2026/01/22\n10:00\tAlice\t早安\n')
+        self.assertEqual(msgs[0]['date'], '2026/01/22')
 
     def test_continuation_lines_join_previous_message(self):
         # 檔尾那則、以及後面還有下一則的多行訊息，兩處串接都要涵蓋。

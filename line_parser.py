@@ -308,7 +308,8 @@ def auto_detect_names(lines):
 def parse_line_log(file_path):
     """解析單個 txt 檔案"""
     # 需要走訪兩次（先偵測名字、再逐行解析），所以整檔讀入。
-    with open(file_path, 'r', encoding='utf-8') as f:
+    # utf-8-sig：檔頭若有 BOM 就去掉，否則第一行的日期比對不到；沒有 BOM 的檔案照常讀。
+    with open(file_path, 'r', encoding='utf-8-sig') as f:
         lines = f.readlines()
 
     # --- 自動分析階段 ---
