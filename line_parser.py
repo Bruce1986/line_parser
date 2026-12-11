@@ -208,14 +208,15 @@ def auto_detect_names(lines):
             sys_matched = False
             # 含雙空格的行是「名字  內容」的一般訊息；即使內容結尾像系統訊息，
             # 也不套用系統訊息樣式（高權重）取名字，改走下面的一般切分
-            for sys_pattern in ([] if '  ' in content else SYSTEM_NAME_PATTERNS):
-                sys_match = sys_pattern.match(content)
-                if sys_match:
-                    for name in sys_match.groups():
-                        name = name.strip()
-                        if name: candidate_counts[name] += 200 # 最高權重，系統保證
-                    sys_matched = True
-                    break
+            if '  ' not in content:
+                for sys_pattern in SYSTEM_NAME_PATTERNS:
+                    sys_match = sys_pattern.match(content)
+                    if sys_match:
+                        for name in sys_match.groups():
+                            name = name.strip()
+                            if name: candidate_counts[name] += 200 # 最高權重，系統保證
+                        sys_matched = True
+                        break
             if sys_matched:
                 continue
             # ---------------------------------
