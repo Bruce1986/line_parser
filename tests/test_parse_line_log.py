@@ -174,6 +174,15 @@ class ParseLineLogTest(unittest.TestCase):
         self.assertIn('Ann Lee', detected)  # 確認系統訊息的名字有被學到
         self.assertNotIn('Kai邀請Ann', detected)
 
+    def test_names_from_system_message_with_spaces_are_stripped(self):
+        # 系統樣式的 (.*) 會連同「邀請」「加入群組。」前後的單空格一起抓進來，要去掉才是名字
+        text = '2026/01/22\n10:00 Bob 邀請 Carol 加入群組。\n10:01 Dan 已加入群組。\n'
+        with contextlib.redirect_stdout(io.StringIO()):
+            detected = line_parser.auto_detect_names(text.splitlines(keepends=True))
+        for name in ('Bob', 'Carol', 'Dan'):
+            self.assertIn(name, detected)
+        self.assertEqual([n for n in detected if n != n.strip()], [])
+
 
 if __name__ == '__main__':
     unittest.main()
