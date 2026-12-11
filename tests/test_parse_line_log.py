@@ -163,6 +163,17 @@ class ParseLineLogTest(unittest.TestCase):
         self.assertEqual([m['type'] for m in msgs], ['system', 'system'])
         self.assertEqual([m['name'] for m in msgs], ['', ''])
 
+    def test_system_message_is_not_also_split_as_single_space_candidate(self):
+        # 系統訊息取完名字就不再走單空格切分；否則「Kai邀請Ann Lee加入群組。」等三種
+        # 不同後續各出現兩次，會讓「Kai邀請Ann」湊滿 6 次、多樣性 3 而被誤學成名字。
+        rows = [f'10:0{i} Kai邀請Ann {who}加入群組。'
+                for i, who in enumerate(['Lee', 'Wu', 'Ho', 'Lee', 'Wu', 'Ho'])]
+        text = '2026/01/22\n' + '\n'.join(rows) + '\n'
+        with contextlib.redirect_stdout(io.StringIO()):
+            detected = line_parser.auto_detect_names(text.splitlines(keepends=True))
+        self.assertIn('Ann Lee', detected)  # 確認系統訊息的名字有被學到
+        self.assertNotIn('Kai邀請Ann', detected)
+
 
 if __name__ == '__main__':
     unittest.main()
