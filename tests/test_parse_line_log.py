@@ -183,6 +183,21 @@ class ParseLineLogTest(unittest.TestCase):
             self.assertIn(name, detected)
         self.assertEqual([n for n in detected if n != n.strip()], [])
 
+    def test_system_message_without_name_does_not_learn_empty_name(self):
+        text = '2026/01/22\n10:00 已加入群組。\n10:01 Bob 早安\n'
+        with contextlib.redirect_stdout(io.StringIO()):
+            detected = line_parser.auto_detect_names(text.splitlines(keepends=True))
+        self.assertNotIn('', detected)
+
+    def test_line_matching_two_system_patterns_uses_only_the_first(self):
+        # 這行同時符合「已加入群組。」與「邀請…加入群組。」兩個樣式；只套用第一個符合的樣式，
+        # 不會再把第二個樣式切出的片段（A、B已）也學成名字。
+        text = '2026/01/22\n10:00 A邀請B已加入群組。\n'
+        with contextlib.redirect_stdout(io.StringIO()):
+            detected = line_parser.auto_detect_names(text.splitlines(keepends=True))
+        self.assertNotIn('A', detected)
+        self.assertNotIn('B已', detected)
+
 
 if __name__ == '__main__':
     unittest.main()
