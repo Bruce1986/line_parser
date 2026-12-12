@@ -33,7 +33,7 @@ import os
 import sys
 import re
 import html
-from datetime import datetime
+from collections import Counter
 
 # ================= 設定區 =================
 # 指定您的 txt 檔案所在的資料夾路徑
@@ -70,7 +70,7 @@ HTML_TEMPLATE_START = """
         .color-1 { background-color: #2196F3; }
         .color-2 { background-color: #9C27B0; }
         .color-3 { background-color: #4CAF50; }
-        .color-4 { background-color: #FFC107; text-color: #333;}
+        .color-4 { background-color: #FFC107; color: #333;}
     </style>
 </head>
 <body>
@@ -88,6 +88,9 @@ HTML_TEMPLATE_END = """
 </html>
 """
 
+# 已知的群組成員顯示名稱（含空格、括號的名字無法靠空白切分，需靠名單比對）。
+# 名單直接寫在單檔腳本裡，沒有另外的設定檔；
+# 名單不足的部分由 auto_detect_names 依對話內容補上。
 SPECIAL_NAMES = [
     'Kevin 侯Belong to GOD',
     'Bruce 布魯斯張 🥉',
@@ -148,6 +151,15 @@ SPECIAL_NAMES = [
     "grok-4-fast from 'AI小幫手'",
 ]
 
+# 系統訊息的樣式（例：XXX已加入群組、XXX邀請YYY加入群組）：
+# auto_detect_names 用來取出名字，parse_line_log 用來判斷整行是否為系統訊息
+SYSTEM_NAME_PATTERNS = [
+    re.compile(r'^(.*)已加入群組。$'),
+    re.compile(r'^(.*)已退出群組。$'),
+    re.compile(r'^(.*)邀請(.*)加入群組。$'),
+    re.compile(r'^(.*)已將(.*)退出群組。$'),
+]
+
 def get_avatar_color(name):
     """根據名字生成固定的顏色 class"""
     hash_val = sum(ord(c) for c in name)
@@ -163,7 +175,6 @@ def auto_detect_names(lines):
     4. 如果長的前綴詞出現頻率很高，且經常後面接不同的內容，則視為名字
     """
     print("正在自動分析對話中的名字...")
-    from collections import Counter
     
     time_pattern = re.compile(r'^(\d{1,2}:\d{2}|上午 \d{1,2}:\d{2}|下午 \d{1,2}:\d{2})')
     
@@ -194,32 +205,19 @@ def auto_detect_names(lines):
             # 模式 3: XXX邀請YYY加入群組
             # 模式 4: XXX已將YYY退出群組
             
-            sys_match_1 = re.match(r'^(.*)已加入群組。$', content)
-            if sys_match_1:
-                name = sys_match_1.group(1).strip()
-                if name: candidate_counts[name] += 200 # 最高權重，系統保證
-                continue
-
-            sys_match_2 = re.match(r'^(.*)已退出群組。$', content)
-            if sys_match_2:
-                name = sys_match_2.group(1).strip()
-                if name: candidate_counts[name] += 200
-                continue
-                
-            sys_match_3 = re.match(r'^(.*)邀請(.*)加入群組。$', content)
-            if sys_match_3:
-                inviter = sys_match_3.group(1).strip()
-                invitee = sys_match_3.group(2).strip()
-                if inviter: candidate_counts[inviter] += 200
-                if invitee: candidate_counts[invitee] += 200
-                continue
-
-            sys_match_4 = re.match(r'^(.*)已將(.*)退出群組。$', content)
-            if sys_match_4:
-                admin = sys_match_4.group(1).strip()
-                victim = sys_match_4.group(2).strip()
-                if admin: candidate_counts[admin] += 200
-                if victim: candidate_counts[victim] += 200
+            sys_matched = False
+            # 含雙空格的行是「名字  內容」的一般訊息；即使內容結尾像系統訊息，
+            # 也不套用系統訊息樣式（高權重）取名字，改走下面的一般切分
+            if '  ' not in content:
+                for sys_pattern in SYSTEM_NAME_PATTERNS:
+                    sys_match = sys_pattern.match(content)
+                    if sys_match:
+                        for name in sys_match.groups():
+                            name = name.strip()
+                            if name: candidate_counts[name] += 200 # 最高權重，系統保證
+                        sys_matched = True
+                        break
+            if sys_matched:
                 continue
             # ---------------------------------
                 
@@ -273,7 +271,7 @@ def auto_detect_names(lines):
                     best_extension = cand
         
         # 如果延伸版本的出現頻率佔原本的 70% 以上，且延伸版本本身也夠多 (>2)
-        if best_extension and max_ext_count > 0 and (max_ext_count / count) > 0.7 and max_ext_count > 2:
+        if best_extension and (max_ext_count / count) > 0.7 and max_ext_count > 2:
             return best_extension
         return None
 
@@ -310,18 +308,16 @@ def auto_detect_names(lines):
 
 def parse_line_log(file_path):
     """解析單個 txt 檔案"""
-    with open(file_path, 'r', encoding='utf-8') as f:
+    # 需要走訪兩次（先偵測名字、再逐行解析），所以整檔讀入。
+    # utf-8-sig：檔頭若有 BOM 就去掉，否則第一行的日期比對不到；沒有 BOM 的檔案照常讀。
+    with open(file_path, 'r', encoding='utf-8-sig') as f:
         lines = f.readlines()
 
     # --- 自動分析階段 ---
-    # 動態擴充 SPECIAL_NAMES
-    global SPECIAL_NAMES
+    # 每個檔案各自合併名單，不改寫全域 SPECIAL_NAMES，避免前一個檔案偵測到的名字影響下一個檔案
     new_names = auto_detect_names(lines)
-    if new_names:
-        # 將新舊名單合併
-        combined_names = set(SPECIAL_NAMES + new_names)
-        # 轉回 List 並依長度排序 (長的優先匹配)
-        SPECIAL_NAMES = sorted(list(combined_names), key=len, reverse=True)
+    # 依長度排序 (長的優先匹配)
+    special_names = sorted(set(SPECIAL_NAMES + new_names), key=len, reverse=True)
     # -------------------
 
 
@@ -331,7 +327,7 @@ def parse_line_log(file_path):
     # 正則表達式：匹配時間 (e.g., 22:05, 上午 10:00)
     time_pattern = re.compile(r'^(\d{1,2}:\d{2}|上午 \d{1,2}:\d{2}|下午 \d{1,2}:\d{2})')
     # 支援 YYYY/MM/DD 或 YYYY.MM.DD (Line 電腦版與手機版匯出格式可能不同)
-    date_pattern = re.compile(r'^\d{4}[/.][\d]{2}[/.][\d]{2}')
+    date_pattern = re.compile(r'^\d{4}[/.]\d{2}[/.]\d{2}')
 
     # 暫存變數
     temp_msg = None 
@@ -365,8 +361,14 @@ def parse_line_log(file_path):
             
             # 優先檢查特殊名單
             is_special_name = False
-            for special_name in SPECIAL_NAMES:
-                if rest_line.startswith(special_name):
+            # 名字後面必須是空白或行尾，避免名單裡的「Bob」截斷「Bobby 早安」。
+            # 系統訊息（名字直接接「已加入群組。」）由下方的樣式判斷處理，不靠這裡。
+            # 名字後面直接接標點（如「Bob：早安」）不算比對成功，改走一般切分；
+            # LINE 匯出的名字與內容之間一定有 Tab 或空白，這種行本來就不是正常格式。
+            for special_name in special_names:
+                end = len(special_name)
+                if rest_line.startswith(special_name) and (
+                        end == len(rest_line) or rest_line[end].isspace()):
                     name = special_name
                     content = rest_line[len(special_name):].strip()
                     is_special_name = True
@@ -374,13 +376,16 @@ def parse_line_log(file_path):
             
             # Checks for system event patterns (Join/Leave group)
             # 放在特殊名單之後，但在一般分割之前
-            # 如果整行符合特定結尾，視為系統訊息
-            system_suffixes = ['已退出群組。', '已加入群組。', '邀請.*加入群組。', '已將.*退出群組。']
+            # 如果整行符合特定格式，視為系統訊息。
+            # 含 Tab（電腦版匯出時名字與內容的分隔）的行是一般訊息，
+            # 不因內容剛好以「已退出群組。」等字結尾而被誤判成系統訊息。
+            # 以雙空格分隔名字與內容的行同理（下方一般切分也以雙空格為分隔）。
+            # 只用單空格分隔的行無法判別：「Kevin Tsai 他說Bob已退出群組。」（一般訊息）與
+            # 「林立皋 Eric Chen已加入群組。」（名字含空白的新成員）長得一樣，
+            # 而名字含空白的成員很常見，所以這種行維持以系統訊息樣式判斷。
             is_system_msg = False
-            for suffix in system_suffixes:
-                 if re.search(suffix + '$', rest_line):
-                     is_system_msg = True
-                     break
+            if '\t' not in rest_line and '  ' not in rest_line:
+                is_system_msg = any(p.match(rest_line) for p in SYSTEM_NAME_PATTERNS)
             
             if is_system_msg:
                 # 系統訊息：沒有名字，內容為整行
@@ -410,7 +415,7 @@ def parse_line_log(file_path):
                 'date': current_date,
                 'time': time_str,
                 'name': name,
-                'content': content if 'content' in locals() else "", # Ensure content exists
+                'content': content,
                 'lines_count': 1,
                 'type': 'system' if is_system_msg else 'user'
             }
@@ -466,7 +471,7 @@ def generate_html(target_file=None):
             with open(output_path, 'w', encoding='utf-8') as f:
                 # 寫入檔頭 (直接寫入檔案，取代記憶體堆疊)
                 f.write(HTML_TEMPLATE_START.replace("{max_lines}", str(MAX_LINES)).replace("{max_msgs}", str(MAX_DISPLAY_MSGS)))
-                f.write(f'<div class="file-header">檔案：{filename}</div>')
+                f.write(f'<div class="file-header">檔案：{html.escape(filename)}</div>')
                 
                 last_date = ""
                 valid_msg_count = 0
@@ -526,7 +531,7 @@ def generate_html(target_file=None):
 
                     # 日期分隔線
                     if msg['date'] != last_date:
-                        f.write(f'<div class="date-divider"><span>{msg["date"]}</span></div>')
+                        f.write(f'<div class="date-divider"><span>{html.escape(msg["date"])}</span></div>')
                         last_date = msg['date']
                     
                     display_content = html.escape(content)
@@ -542,7 +547,7 @@ def generate_html(target_file=None):
                          f.write(f"""
                 <div class="message" style="justify-content: center;">
                     <div style="background-color: #f0f0f0; color: #888; padding: 5px 15px; border-radius: 15px; font-size: 0.85em;">
-                        {display_content} <span style="font-size: 0.8em; margin-left: 5px;">{msg['time']}</span>
+                        {display_content} <span style="font-size: 0.8em; margin-left: 5px;">{html.escape(msg['time'])}</span>
                     </div>
                 </div>
                 """)
@@ -554,11 +559,11 @@ def generate_html(target_file=None):
                         
                         f.write(f"""
                 <div class="message">
-                    <div class="avatar {avatar_color}">{avatar_text}</div>
+                    <div class="avatar {avatar_color}">{html.escape(avatar_text)}</div>
                     <div class="content-wrapper">
                         <div class="sender-name">{html.escape(name)}</div>
                         <div class="{bubble_class}">{display_content}</div>
-                        <div class="time">{msg['time']}</div>
+                        <div class="time">{html.escape(msg['time'])}</div>
                     </div>
                 </div>
                 """)
