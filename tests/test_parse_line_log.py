@@ -1,4 +1,4 @@
-"""line_parser.parse_line_log 的解析行為測試。
+"""line_parser.parse_line_log 與 auto_detect_names 的行為測試。
 
 執行方式（在 repo 根目錄）：
     python3 -m unittest discover -s tests
@@ -57,6 +57,17 @@ class ParseLineLogTest(unittest.TestCase):
         msgs = self.parse('2026/01/22\n10:00 Ann Lee 早安\n', filename='b.txt')
         self.assertEqual(msgs[0]['name'], 'Ann')
         self.assertEqual(msgs[0]['content'], 'Lee 早安')
+
+    def test_names_detected_in_a_file_are_used_when_parsing_that_file(self):
+        # 同一個檔案先從系統訊息學到「Ann Lee」，後面以單空格分隔的訊息就要整段比對成名字，
+        # 而不是在第一個空白切成「Ann」與「Lee 早安」。
+        text = '2026/01/22\n10:00\tAnn Lee已加入群組。\n10:01 Ann Lee 早安\n'
+        self.assertNotIn('Ann Lee', line_parser.SPECIAL_NAMES)  # 名字只能來自本檔偵測
+        msgs = self.parse(text)
+        user_msgs = [m for m in msgs if m['type'] == 'user']
+        self.assertEqual(len(user_msgs), 1)
+        self.assertEqual(user_msgs[0]['name'], 'Ann Lee')
+        self.assertEqual(user_msgs[0]['content'], '早安')
 
     # 下面兩個測試只看最終結果：名字可能經名單比對、也可能經 Tab／雙空格切分取得。
     # 不經名單、只靠切分的路徑由 test_split_without_learned_names 單獨涵蓋。
