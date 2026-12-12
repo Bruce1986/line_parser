@@ -316,8 +316,9 @@ def parse_line_log(file_path):
     # --- 自動分析階段 ---
     # 每個檔案各自合併名單，不改寫全域 SPECIAL_NAMES，避免前一個檔案偵測到的名字影響下一個檔案
     new_names = auto_detect_names(lines)
-    # 依長度排序 (長的優先匹配)
-    special_names = sorted(set(SPECIAL_NAMES + new_names), key=len, reverse=True)
+    # 依長度排序 (長的優先匹配)。順手濾掉空字串與只有空白的名字：下方比對要求名字後面接空白或行尾，
+    # 空名字本來就只會比對到「時間後面沒有內容」的行，結果與不比對相同；這裡只是讓名單保持乾淨。
+    special_names = sorted({n for n in SPECIAL_NAMES + new_names if n.strip()}, key=len, reverse=True)
     # -------------------
 
 
