@@ -310,6 +310,9 @@ def parse_line_log(file_path):
     """解析單個 txt 檔案"""
     # 需要走訪兩次（先偵測名字、再逐行解析），所以整檔讀入。
     # utf-8-sig：檔頭若有 BOM 就去掉，否則第一行的日期比對不到；沒有 BOM 的檔案照常讀。
+    # 刻意不加 errors='replace'：不是 UTF-8 的檔案（例如存成 Big5）會丟 UnicodeDecodeError，
+    # 由 generate_html 逐檔的 except 印出「處理失敗 <檔名>」並繼續下一個檔案；
+    # 改成 replace 的話，整份編碼錯的檔案會靜靜輸出成滿是 U+FFFD 的 HTML，看不出是哪裡錯。
     with open(file_path, 'r', encoding='utf-8-sig') as f:
         lines = f.readlines()
 
