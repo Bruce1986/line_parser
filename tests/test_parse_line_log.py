@@ -37,6 +37,13 @@ class ParseLineLogTest(unittest.TestCase):
         self.assertEqual(msgs[0]['name'], 'Bruce Lin')
         self.assertEqual(msgs[0]['content'], '早安')
 
+    def test_special_name_with_surrounding_whitespace_still_matches(self):
+        # 名單裡的名字若帶首尾空白，仍要比對得到（行首時間後的內容已去掉空白）。
+        with mock.patch.object(line_parser, 'SPECIAL_NAMES', [' Ann Lee ']):
+            msgs = self.parse('2026/01/22\n10:00 Ann Lee 早安\n')
+        self.assertEqual(msgs[0]['name'], 'Ann Lee')
+        self.assertEqual(msgs[0]['content'], '早安')
+
     def test_detected_names_do_not_leak_into_global_list(self):
         before = list(line_parser.SPECIAL_NAMES)
         text = '2026/01/22\n10:00\tZed Quux\thello\n10:01\tZed Quux\thi\n'
