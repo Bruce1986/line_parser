@@ -321,7 +321,8 @@ def parse_line_log(file_path):
     new_names = auto_detect_names(lines)
     # 依長度排序 (長的優先匹配)。順手濾掉空字串與只有空白的名字：下方比對要求名字後面接空白或行尾，
     # 空名字本來就只會比對到「時間後面沒有內容」的行，結果與不比對相同；這裡只是讓名單保持乾淨。
-    # 名字一律去掉首尾空白：下方比對的 rest_line 已 strip，名單裡的「 Ann」或「Ann 」永遠比對不到。
+    # 名字一律去掉首尾空白：下方比對的 rest_line 已 strip，名單裡的「 Ann」永遠比對不到，
+    # 「Ann 」則只在後面接兩個以上空白字元時比對得到、而且名字會留著尾端空白。
     special_names = sorted({n.strip() for n in SPECIAL_NAMES + new_names if n.strip()}, key=len, reverse=True)
     # -------------------
 
